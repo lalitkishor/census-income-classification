@@ -1,60 +1,151 @@
-Working in a command line environment is recommended for ease of use with git and dvc. If on Windows, WSL1 or 2 is recommended.
+# Census Income Classification API
 
-The repository root is the project root. Run installation, tests, DVC, and deployment commands from here. `requirements.txt`, `setup.py`, `main.py`, `sanitycheck.py`, and `data/census.csv` are at the root. `starter/` contains the Python package; for example, import `process_data` with `from starter.ml.data import process_data`.
+This repository trains a binary classifier on the UCI Adult Census Income
+dataset, evaluates its performance on a held-out test set and categorical
+data slices, exposes model inference through FastAPI, and runs tests and lint
+checks in GitHub Actions.
 
-The training script and API are exercises to complete. Once implemented, run the training script with `python -m starter.train_model` and serve the API from the root with `uvicorn main:app`. Run the rubric helper from the root with `python sanitycheck.py tests` after writing API tests.
+## Project layout
 
-# Environment Set up
-* **Option 1: Using pip and venv (Recommended)**
-    * Ensure you have Python 3.13 installed
-    * Create virtual environment: `python3.13 -m venv .venv`
-    * Activate environment: `source .venv/bin/activate` (On Windows: `.venv\Scripts\activate`)
-    * From the repository root, install dependencies: `pip install -r requirements.txt`
-    * Install the local package: `pip install -e .`
+- `data/census.csv`: cleaned Census dataset; original feature names are retained.
+- `starter/ml/data.py`: categorical encoding and label preprocessing.
+- `starter/ml/model.py`: model training, inference, metrics, and artifact loading.
+- `starter/train_model.py`: reproducible training and slice evaluation script.
+- `model/`: trained model and fitted preprocessing artifacts.
+- `main.py`: FastAPI root and `/predict` endpoints.
+- `tests/`: model and API tests.
+- `scripts/query_api.py`: POST request to a deployed API.
+- `.github/workflows/ci-cd.yml`: GitHub Actions CI and optional Render deployment.
+- `render.yaml`: Render service configuration.
 
-* **Option 2: Using conda**
-    * Download and install conda if you don't have it already.
-    * conda create -n [envname] "python=3.13" scikit-learn pandas numpy pytest jupyter jupyterlab fastapi uvicorn pydantic httpx matplotlib seaborn -c conda-forge
-    * Install git either through conda ("conda install git") or through your CLI, e.g. sudo apt-get git.
-    * From the repository root, install the local package: `pip install -e .`
+## Environment and installation
 
-## Repositories
-* Create a directory for the project and initialize git.
-    * As you work on the code, continually commit changes. Trained models you want to use in production must be committed to the repository you submit.
-* Connect your local Git repository to GitHub or Azure Repos, following the corresponding course workflow.
-* Set up GitHub Actions or Azure Pipelines on your repository. You can use one of the pre-made GitHub Actions if at a minimum it runs pytest and flake8 on push and requires both to pass without error.
-    * Make sure you configure CI to use Python 3.13 (same version as development).
-    * Note: Add flake8 to requirements.txt if you want to use it for linting: `pip install flake8`
+Development and CI use Python 3.13.5. From the repository root, create and
+activate a virtual environment, then install the dependencies and package:
 
-# Data
-* Use `data/census.csv`. DVC is optional; follow the course workflow you selected.
-* This data is messy, try to open it in pandas and see what you get.
-* To clean it, use your favorite text editor to remove all spaces.
+```bash
+python3.13 -m venv .venv
+source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip install -e .
+```
 
-# Model
-* Using the starter code, write a machine learning model that trains on the clean data and saves the model. Complete any function that has been started.
-* Include the final trained model and all fitted preprocessing artifacts needed for inference (such as the encoder and label binarizer) in the submitted repository/files, whether saved as `.pkl`, `.joblib`, or another format. Verify that a fresh clone or extracted submission can load them and run inference without retraining.
-* If a required artifact is ignored, add only that file with `git add -f path/to/artifact.pkl` (using its actual path). Review the staged files before committing and pushing.
-* Write unit tests for at least 3 functions in the model code.
-* Write a function that outputs the performance of the model on slices of the data.
-    * Suggestion: for simplicity, the function can just output the performance on slices of just the categorical features.
-* Write a model card using the provided template.
+## Train the model
 
-# API Creation
-*  Create a RESTful API using FastAPI this must implement:
-    * GET on the root giving a welcome message.
-    * POST that does model inference.
-    * Type hinting must be used.
-    * Use a Pydantic model to ingest the body from POST. This model should contain an example.
-   	 * Hint: the data has names with hyphens and Python does not allow those as variable names. Do not modify the column names in the csv and instead use the functionality of FastAPI/Pydantic/etc to deal with this.
-* Write 3 unit tests to test the API (one for the GET and two for POST, one that tests each prediction).
+The final model and all fitted preprocessing objects are already included in
+`model/`, so reviewers can run inference without training. To reproduce the
+training run and regenerate `slice_output.txt`, execute:
 
-# API Deployment
-* Use Render, Heroku, or another cloud application platform that meets the rubric. Heroku no longer offers its former free tier; check your provider's pricing.
-* Use the repository root as the deployment root; it contains `requirements.txt` and `main.py`.
-* Deploy only tested code from the protected `main` or `master` branch, after both `pytest` and `flake8` pass. Use the same Python version as development.
-    * **GitHub:** use a provider integration or GitHub Actions workflow with automatic deployment gated on successful CI.
-    * **Azure DevOps:** use an `azure-pipelines.yml` deployment stage that depends on successful CI and runs only for the protected `main` branch. Keep Azure Repos as the source repository.
-* Store deployment credentials in authorized secrets, never in project files or pipeline YAML. Follow the course's GitHub to Azure DevOps Translation Guide for platform-specific setup.
-* Account for local and hosted path differences, and run tests and lint locally before pushing.
-* Write a script using `requests` to POST to the deployed API and print the prediction and HTTP status code. Include the rubric's required deployment and live-request screenshots.
+```bash
+python -m starter.train_model
+```
+
+The training script uses an 80/20 stratified train-test split with a fixed
+random seed. It writes `model/model.pkl`, `model/encoder.pkl`, and `model/lb.pkl`,
+and evaluates all observed values of the categorical features listed in the
+script. Slice metrics are written to `slice_output.txt`.
+
+## Tests and lint
+
+```bash
+pytest -q
+flake8 main.py starter tests scripts
+python sanitycheck.py
+```
+
+When running the sanity checker, enter `tests/test_api.py` at its prompt. The
+project includes at least six tests, including separate API tests for each
+possible prediction.
+
+## Run the API locally
+
+```bash
+uvicorn main:app --reload
+```
+
+The root endpoint is `GET /`. Model inference is available at `POST /predict`.
+Interactive request documentation, including a sample request body, is at
+`/docs`.
+
+Example request body (field names containing hyphens are kept as in the CSV):
+
+```json
+{
+  "age": 52,
+  "workclass": "Self-emp-inc",
+  "fnlgt": 287927,
+  "education": "Masters",
+  "education-num": 14,
+  "marital-status": "Married-civ-spouse",
+  "occupation": "Exec-managerial",
+  "relationship": "Husband",
+  "race": "White",
+  "sex": "Male",
+  "capital-gain": 15024,
+  "capital-loss": 0,
+  "hours-per-week": 60,
+  "native-country": "United-States"
+}
+```
+
+## GitHub repository
+
+Create your own GitHub repository for the finished project and add its URL to this section before submission. The archive initially contains the starter repository remote, not a personal submission repository. After creating your repository, update the remote with `git remote set-url origin https://github.com/YOUR-ACCOUNT/YOUR-REPOSITORY.git` and verify it with `git remote -v`.
+
+Personal GitHub repository URL: **add your repository URL here**.
+
+## GitHub Actions and deployment
+
+The workflow in `.github/workflows/ci-cd.yml` runs `pytest` and `flake8` on pushes
+to `main` or `master` and on pull requests targeting those branches. Protect
+the chosen default branch in GitHub and require the test job to pass before
+merging. For deployment, create a Render web service from this repository and
+add its deploy-hook URL as the GitHub Actions repository secret
+`RENDER_DEPLOY_HOOK_URL`. The deployment job runs only after the CI job succeeds
+and only on pushes to `main` or `master`. The secret is read from GitHub Actions
+and is not stored in the repository. `render.yaml` disables provider-side
+auto-deploy so that deployment is triggered by the successful workflow.
+
+The deployment configuration uses the repository root, installs
+`requirements.txt`, and starts the app with Uvicorn. The included Render Blueprint selects the Free web-service plan and turns
+provider-side auto-deploy off so the tested GitHub Actions deployment job is
+the only deployment trigger. Free Render web services spin down after 15
+minutes without traffic and can take about a minute to wake; a paid plan can
+remove these free-tier limits. Check current plan details before deployment.
+Protect the deployment branch and keep deploy credentials in repository
+secrets only.
+
+After deployment, test the live root endpoint in a browser and run the live
+POST script (replace the URL with the deployed service root):
+
+```bash
+python scripts/query_api.py --url https://YOUR-SERVICE.onrender.com
+```
+
+## Required submission evidence
+
+The following screenshots must be captured from the actual running services or
+workflow; do not create placeholder evidence:
+
+- `screenshots/example.png`: Swagger UI showing the POST example request body.
+- `screenshots/continuous_integration.png`: successful GitHub Actions test run.
+- `screenshots/continuous_deployment.png`: successful deployment or enabled CD.
+- `screenshots/live_get.png`: browser showing the live root GET response.
+- `screenshots/live_post.png`: live POST script output with inference and HTTP status.
+
+The starter `.gitignore` excludes generated model files and screenshots. Stage
+only the required artifacts and screenshots explicitly, for example:
+
+```bash
+git add -f model/model.pkl model/encoder.pkl model/lb.pkl
+# After capturing each required screenshot:
+# git add -f screenshots/example.png
+# git add -f screenshots/continuous_integration.png
+# git add -f screenshots/continuous_deployment.png
+# git add -f screenshots/live_get.png
+# git add -f screenshots/live_post.png
+git diff --cached --name-only
+```
+
+Do not commit access tokens, deploy-hook URLs, passwords, or other credentials.
