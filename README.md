@@ -1,5 +1,8 @@
 # Census Income Classification API
 
+
+GitHub URL :- https://github.com/lalitkishor/census-income-classification/action
+Web URL:- https://census-income-classification.onrender.com/docs
 This repository trains a binary classifier on the UCI Adult Census Income
 dataset, evaluates its performance on a held-out test set and categorical
 data slices, exposes model inference through FastAPI, and runs tests and lint
@@ -149,3 +152,4 @@ git diff --cached --name-only
 ```
 
 Do not commit access tokens, deploy-hook URLs, passwords, or other credentials.
+
